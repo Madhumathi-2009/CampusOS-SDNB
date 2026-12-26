@@ -26,6 +26,7 @@ export const COLLECTIONS = {
   hallBookings: 'hall_bookings',
   gatePasses: 'gate_passes',
   gatePassLogs: 'gate_pass_logs',
+  studentLocations: 'student_locations',
   eventRegistrations: 'event_registrations',
   complaintUpdates: 'complaint_updates',
 }
