@@ -182,12 +182,37 @@ select:not([multiple])::-ms-expand { display: none; }
   box-shadow:0 12px 28px -24px rgba(20,4,9,.8);
 }
 .campus-bottom-nav {
-  border-color:rgba(231,200,115,.48); background:rgba(48,9,20,.94);
-  box-shadow:0 18px 42px -20px rgba(20,4,9,.85), inset 0 1px rgba(255,255,255,.08);
+position:fixed; left:12px; right:12px; bottom:12px; z-index:60;
+display:flex; align-items:center; justify-content:space-around;
+padding:10px 8px; border:1px solid rgba(231,200,115,.48);
+border-radius:24px; background:rgba(48,9,20,.94);
+box-shadow:0 18px 42px -20px rgba(20,4,9,.85), inset 0 1px rgba(255,255,255,.08);
+backdrop-filter:blur(16px);
+}
+@media (min-width:1024px) { .campus-bottom-nav { display:none; } }
+.campus-bottom-nav > a, .campus-bottom-nav > div {
+flex:1 1 0; min-width:0; display:flex; flex-direction:column;
+align-items:center; justify-content:center; gap:3px;
+text-align:center; font-size:11px; line-height:1.1;
+}
+.campus-bottom-nav > div > button {
+display:flex; flex-direction:column; align-items:center; gap:3px;
 }
 .campus-bottom-nav > a,.campus-bottom-nav > div > button { color:rgba(250,246,238,.67); }
 .campus-bottom-nav .active { color:#f1d67f; }
 .campus-bottom-nav .active svg { filter:drop-shadow(0 0 7px rgba(231,200,115,.55)); }
+.campus-bottom-nav > a, .campus-bottom-nav > div > button { position:relative; padding:8px 0; }
+.campus-bottom-nav > a > span, .campus-bottom-nav > div > button > span {
+position:absolute; left:50%; bottom:calc(100% + 14px);
+transform:translate(-50%,4px); opacity:0; pointer-events:none;
+padding:6px 10px; border-radius:999px; white-space:nowrap;
+background:#fff8e7; color:#4a0e1c; font-size:12px; font-weight:600;
+box-shadow:0 10px 24px -10px rgba(20,4,9,.6); transition:.18s ease;
+}
+.campus-bottom-nav > a:hover > span, .campus-bottom-nav > a:focus-visible > span,
+.campus-bottom-nav > div > button:hover > span, .campus-bottom-nav > div > button:focus-visible > span {
+opacity:1; transform:translate(-50%,0);
+}
 
 .royal-page {
   position:relative; z-index:31; width:calc(100% - 16px);
