@@ -20,6 +20,7 @@ const HallBooking = lazy(() => import('./pages/HallBooking'))
 const GatePass = lazy(() => import('./pages/GatePass'))
 const GateScan = lazy(() => import('./pages/GateScan'))
 const Latecomer = lazy(() => import('./pages/Latecomer'))
+const LiveMap = lazy(() => import('./pages/LiveMap'))
 const Login = lazy(() => import('./pages/Login'))
 const LostFound = lazy(() => import('./pages/LostFound'))
 const Notices = lazy(() => import('./pages/Notices'))
@@ -462,6 +463,7 @@ function AppRoutes() {
     <Route path="/hall-booking" element={<ProtectedRoute canAccess={(profile) => canAccessModule(profile, 'hall-booking')}><HallBooking /></ProtectedRoute>} />
     <Route path="/gate-pass" element={<ProtectedRoute canAccess={(profile) => canAccessModule(profile, 'gate-pass')}><GatePass /></ProtectedRoute>} />
     <Route path="/gate-scan" element={<ProtectedRoute canAccess={(profile) => canAccessModule(profile, 'gate-scan')}><GateScan /></ProtectedRoute>} />
+    <Route path="/live-map" element={<ProtectedRoute canAccess={(profile) => canAccessModule(profile, 'live-map')}><LiveMap /></ProtectedRoute>} />
     <Route path="/complaints" element={<ProtectedRoute canAccess={(profile) => canAccessModule(profile, 'complaints')}><Complaints /></ProtectedRoute>} />
     <Route path="/notices" element={<ProtectedRoute canAccess={(profile) => canAccessModule(profile, 'notices')}><Notices /></ProtectedRoute>} />
     <Route path="/notifications" element={<ProtectedRoute canAccess={(profile) => canAccessModule(profile, 'notifications')}><Notifications /></ProtectedRoute>} />

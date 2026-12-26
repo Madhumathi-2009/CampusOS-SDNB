@@ -23,9 +23,25 @@ export default function Login() {
     setSubmitting(true)
     setError('')
     try {
-      await login(email, password)
+      await login(email.trim().toLowerCase(), password)
     } catch (submitError) {
-      setError(formatAppwriteError(submitError, 'Unable to log in. Please check your details and try again.'))
+      const type = String(submitError?.type || '')
+      const message = String(submitError?.message || '').toLowerCase()
+      if (
+        type === 'user_invalid_credentials'
+        || message.includes('invalid credentials')
+        || message.includes('invalid email or password')
+      ) {
+        setError('Incorrect email or password. Please check your details and try again.')
+      } else if (type === 'user_blocked') {
+        setError('This account has been blocked. Please contact the campus admin.')
+      } else if (message.includes('rate limit') || submitError?.code === 429) {
+        setError('Too many login attempts. Please wait a few minutes and try again.')
+      } else if (message.includes('network') || message.includes('failed to fetch')) {
+        setError('Network error. Please check your internet connection and try again.')
+      } else {
+        setError(formatAppwriteError(submitError, 'Unable to log in. Please check your details and try again.'))
+      }
     } finally {
       setSubmitting(false)
     }

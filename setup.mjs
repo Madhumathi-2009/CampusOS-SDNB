@@ -116,6 +116,7 @@ const tables = [
   ["hall_bookings", "hall_bookings", [["hallId",100],["hallName",150],["date",20],["startTime",20],["endTime",20],["purpose",1000],["attendees","int"],["facilities",1000],["organizerId",100],["organizerName",100],["organizerRole",50],["department",100],["status",30],["approvalStage",30],["approvalNote",1000],["rejectionReason",1000],["approvedBy",100],["approvedByName",100],["approvedAt",50],["createdBy",100],["eventId",100],["eventTitle",200],["cancelledBy",100],["cancelledAt",50]]],
   ["gate_passes", "gate_passes", [["studentId",100],["studentName",100],["studentPhotoId",100],["rollNo",50],["programme",150],["department",100],["stream",50],["shift",30],["year",30],["section",20],["reason",1000],["destination",200],["outTime",50],["expectedReturn",50],["contact",30],["status",30],["approvedBy",100],["approvedByName",100],["approvedByRole",50],["rejectionReason",1000],["approvalNote",1000],["passCode",80],["exitTime",50],["returnTime",50],["latitude","float"],["longitude","float"],["distanceMeters","float"],["insideCampus","bool"],["locationAt",50],["locationActor",100],["verifiedBy",100],["verifiedByName",100],["verificationNote",1000],["createdBy",100]]],
   ["gate_pass_logs", "gate_pass_logs", [["passId",100],["studentId",100],["passCode",80],["action",30],["actorId",100],["actorName",100],["actorRole",50],["note",1000],["timestamp",50],["latitude","float"],["longitude","float"],["distanceMeters","float"],["insideCampus","bool"]]],
+  ["student_locations", "student_locations", [["passId",100],["studentId",100],["studentName",100],["studentPhotoId",100],["rollNo",50],["department",100],["latitude","float"],["longitude","float"],["accuracyMeters","float"],["distanceMeters","float"],["insideCampus","bool"],["isSharing","bool"],["expiresAt",50],["timestamp",50]]],
   ["event_registrations", "event_registrations", [["eventId",100],["eventTitle",200],["organizerId",100],["studentId",100],["studentName",100],["studentPhotoId",100],["rollNo",50],["department",100],["programme",150],["year",30],["section",20],["registrationType",30],["teamName",100],["teamMembers",2000],["status",30],["attendanceTime",50],["attendanceCode",80],["feedbackRating","int"],["feedbackText",2000],["certificateCode",80],["certificateIssued","bool"]]],
   ["complaint_updates", "complaint_updates", [["complaintId",100],["status",30],["assignedTo",100],["assignedToName",100],["note",2000],["actorId",100],["actorName",100],["actorRole",50],["timestamp",50]]],
 ];
@@ -172,6 +173,9 @@ const indexes = [
   ["gate_passes", "gate_passes_expected_return_status", ["expectedReturn", "status"]],
   ["gate_pass_logs", "gate_logs_pass_time", ["passId", "timestamp"]],
   ["gate_pass_logs", "gate_logs_student_time", ["studentId", "timestamp"]],
+  ["student_locations", "locations_pass_time", ["passId", "timestamp"]],
+  ["student_locations", "locations_student_time", ["studentId", "timestamp"]],
+  ["student_locations", "locations_sharing_time", ["isSharing", "timestamp"]],
   ["event_registrations", "registrations_event_student", ["eventId", "studentId"], DatabasesIndexType.Unique],
   ["event_registrations", "registrations_organizer_status", ["organizerId", "status"]],
   ["event_registrations", "registrations_event_status", ["eventId", "status"]],
