@@ -22,7 +22,7 @@ import {
 } from '../lib/roles'
 import { createAuditRecord, getGeolocation, notifyOnce, randomToken } from '../lib/operations'
 
-const EMPTY_FORM = { reason: '', destination: '', outTime: '', expectedReturn: '', contact: '' }
+const EMPTY_FORM = { reason: '', destination: '', outTime: '', contact: '' }
 const LABELS = {
   pending: 'Pending department review',
   pending_department: 'Pending department review',
@@ -30,8 +30,6 @@ const LABELS = {
   approved: 'Approved',
   rejected: 'Rejected',
   out: 'Outside campus',
-  overdue: 'Overdue',
-  returned: 'Returned',
   cancelled: 'Cancelled',
 }
 const BADGES = {
@@ -40,16 +38,8 @@ const BADGES = {
   pending_admin: 'border-amber-200 bg-amber-50 text-amber-800',
   approved: 'border-emerald-200 bg-emerald-50 text-emerald-800',
   out: 'border-burgundy-900/20 bg-red-50 text-red-800',
-  overdue: 'border-red-300 bg-red-50 text-red-900',
   rejected: 'border-red-200 bg-red-50 text-red-800',
-  returned: 'border-emerald-200 bg-emerald-50 text-emerald-800',
   cancelled: 'border-burgundy-900/15 bg-cream text-burgundy-800',
-}
-
-function isOverdue(pass, now = Date.now()) {
-  return ['out', 'overdue'].includes(pass.status)
-    && Number.isFinite(new Date(pass.expectedReturn).getTime())
-    && new Date(pass.expectedReturn).getTime() < now
 }
 
 function localDateTimeValue(value) {
@@ -82,7 +72,6 @@ export default function GatePass() {
   const [qrTarget, setQrTarget] = useState(null)
   const [toast, setToast] = useState(null)
   const [minimumDeparture] = useState(() => localDateTimeValue(new Date()))
-  const [now, setNow] = useState(() => Date.now())
   const role = getRole(profile)
   const uid = getUserId(user, profile)
 
@@ -110,7 +99,7 @@ export default function GatePass() {
         total = result.total
       } else if (role === 'security') {
         const result = await databases.listDocuments(DB_ID, COLLECTIONS.gatePasses, [
-          Query.equal('status', ['approved', 'out', 'overdue']),
+          Query.equal('status', ['approved', 'out']),
           ...base,
         ])
         docs = result.documents
@@ -142,10 +131,6 @@ export default function GatePass() {
     const card = document.getElementById(`gate-pass-${recordId}`)
     card?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [loading, searchParams])
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
-    return () => window.clearInterval(timer)
-  }, [])
 
   const visiblePasses = useMemo(() => {
     const term = query.trim().toLocaleLowerCase()
@@ -158,8 +143,7 @@ export default function GatePass() {
     if (!canApplyGatePass(profile)) return
     const now = new Date()
     const soon = new Date(now.getTime() + 30 * 60_000)
-    const later = new Date(soon.getTime() + 2 * 60 * 60_000)
-    setForm({ ...EMPTY_FORM, outTime: localDateTimeValue(soon), expectedReturn: localDateTimeValue(later), contact: profile?.contact || '' })
+    setForm({ ...EMPTY_FORM, outTime: localDateTimeValue(soon), contact: profile?.contact || '' })
     setFormError('')
     setGeoMessage('')
     setModalOpen(true)
@@ -204,11 +188,9 @@ export default function GatePass() {
     const reason = form.reason.trim()
     const destination = form.destination.trim()
     const outAt = new Date(form.outTime)
-    const returnAt = new Date(form.expectedReturn)
     if (reason.length < 10) return setFormError('Reason must be at least 10 characters.')
     if (!destination) return setFormError('Destination is required.')
     if (!Number.isFinite(outAt.getTime()) || outAt.getTime() <= Date.now()) return setFormError('Departure must be in the future.')
-    if (!Number.isFinite(returnAt.getTime()) || returnAt <= outAt) return setFormError('Expected return must be after departure.')
     const contact = form.contact.trim()
     if (contact && !/^\+?[0-9\s()-]{7,20}$/.test(contact)) return setFormError('Enter a valid contact number.')
 
@@ -220,7 +202,7 @@ export default function GatePass() {
       try {
         location = await getGeolocation()
         setGeoMessage(location.configured
-          ? `Location checked. ${location.insideCampus ? 'Inside campus' : 'Outside campus'}${location.accuracyMeters ? ` · accuracy ±${Math.round(location.accuracyMeters)} m` : ''}.`
+          ? `Location checked. ${location.insideCampus ? 'Inside campus' : 'Outside campus'}${location.distanceMeters != null ? ` · ${Math.round(location.distanceMeters)} m from campus centre` : ''}${location.accuracyMeters ? ` · accuracy ±${Math.round(location.accuracyMeters)} m` : ''}.`
           : 'Location was captured, but the campus geofence is not configured.')
       } catch (locationError) {
         setGeoMessage(`${locationError.message} The application can still be submitted; location will be checked by Security at the gate.`)
@@ -241,7 +223,7 @@ export default function GatePass() {
         reason,
         destination,
         outTime: outAt.toISOString(),
-        expectedReturn: returnAt.toISOString(),
+        expectedReturn: outAt.toISOString(),
         contact,
         status,
         approvedBy: '',
@@ -410,8 +392,7 @@ export default function GatePass() {
         {loading ? [0, 1, 2].map((item) => <div key={item} className="h-28 animate-pulse rounded-2xl bg-white" />)
           : error ? <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-5 py-8 text-center text-sm text-red-800"><p>{error}</p><button onClick={loadPasses} className="mt-4 rounded-lg border border-red-300 bg-white px-4 py-2 font-semibold hover:bg-red-100" type="button">Retry</button></div>
           : visiblePasses.length ? visiblePasses.map((pass) => {
-            const overdue = isOverdue(pass, now)
-            const status = overdue ? 'overdue' : pass.status
+            const status = pass.status
             const canReview = canApproveGatePass(profile, pass)
             const canCancel = canCancelGatePass(profile, pass, user)
             return <article
@@ -433,7 +414,7 @@ export default function GatePass() {
                       <span className="min-w-0 break-words">{pass.destination}</span>
                       <span className="inline-flex min-w-0 items-center gap-1 break-words">
                         <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-                        Out {formatReadableDate(pass.outTime)} · Return {formatReadableDate(pass.expectedReturn)}
+                        Out {formatReadableDate(pass.outTime)}
                       </span>
                     </div>
                     {pass.approvalNote && <p className="mt-2 text-xs text-burgundy-900/65">Review note: {pass.approvalNote}</p>}
@@ -471,10 +452,7 @@ export default function GatePass() {
       <form className="space-y-4" onSubmit={submitApplication}>
         {formError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{formError}</p>}
         <p className="rounded-xl border border-gold-400/25 bg-cream/60 px-3 py-2 text-xs text-burgundy-900/70">Location is requested when you submit. Security will verify location again at the gate. If permission is denied, the application can still be submitted and manually reviewed.</p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-sm font-semibold text-burgundy-900">Departure <span className="text-red-700">*</span><input required min={minimumDeparture} type="datetime-local" value={form.outTime} onChange={(event) => setForm((current) => ({ ...current, outTime: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-burgundy-900/20 bg-white px-3 py-2.5 text-sm" /></label>
-          <label className="text-sm font-semibold text-burgundy-900">Expected return <span className="text-red-700">*</span><input required min={form.outTime} type="datetime-local" value={form.expectedReturn} onChange={(event) => setForm((current) => ({ ...current, expectedReturn: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-burgundy-900/20 bg-white px-3 py-2.5 text-sm" /></label>
-        </div>
+        <label className="block text-sm font-semibold text-burgundy-900">Departure <span className="text-red-700">*</span><input required min={minimumDeparture} type="datetime-local" value={form.outTime} onChange={(event) => setForm((current) => ({ ...current, outTime: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-burgundy-900/20 bg-white px-3 py-2.5 text-sm" /></label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm font-semibold text-burgundy-900">Destination <span className="text-red-700">*</span><input required maxLength={200} value={form.destination} onChange={(event) => setForm((current) => ({ ...current, destination: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-burgundy-900/20 bg-white px-3 py-2.5 text-sm" /></label>
           <label className="text-sm font-semibold text-burgundy-900">Contact number<input maxLength={30} value={form.contact} onChange={(event) => setForm((current) => ({ ...current, contact: event.target.value }))} className="mt-1.5 w-full rounded-xl border border-burgundy-900/20 bg-white px-3 py-2.5 text-sm" /></label>

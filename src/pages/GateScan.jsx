@@ -8,12 +8,7 @@ import { useAuth } from '../context/AuthContext'
 import { COLLECTIONS, databases, DB_ID, ID, Query } from '../lib/appwrite'
 import { formatAppwriteError, formatReadableDate } from '../lib/appwriteErrors'
 import { canScanGatePass, getRole, getUserId } from '../lib/roles'
-import { createAuditRecord, getGeolocation, notifyOnce } from '../lib/operations'
-
-function isPast(value) {
-  const timestamp = new Date(value).getTime()
-  return Number.isFinite(timestamp) && timestamp < Date.now()
-}
+import { getGeolocation, notifyOnce } from '../lib/operations'
 
 export default function GateScan() {
   const { user, profile } = useAuth()
@@ -29,18 +24,12 @@ export default function GateScan() {
   const [locationError, setLocationError] = useState('')
   const [locationLoading, setLocationLoading] = useState(false)
   const [lookupLoading, setLookupLoading] = useState(false)
-  const [actionLoading, setActionLoading] = useState('')
+  const [actionLoading, setActionLoading] = useState(false)
   const [error, setError] = useState('')
   const [toast, setToast] = useState(null)
-  const [now, setNow] = useState(() => Date.now())
   const uid = getUserId(user, profile)
   const role = getRole(profile)
   const isAllowed = canScanGatePass(profile)
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
-    return () => window.clearInterval(timer)
-  }, [])
 
   const stopCamera = useCallback(() => {
     activeRef.current = false
@@ -98,40 +87,23 @@ export default function GateScan() {
         setError('No gate pass matches this code.')
         return
       }
-      if (current.status === 'returned') {
-        setError('This gate pass has already been returned and is final.')
+      if (current.status === 'out') {
+        setError('This student has already exited. This gate pass is final.')
+        setPass(current)
         return
       }
-      if (['pending', 'pending_department', 'pending_admin', 'rejected', 'cancelled'].includes(current.status)) {
+      if (current.status !== 'approved') {
         setError(`This pass cannot be used at the gate: ${current.status.replaceAll('_', ' ')}.`)
         return
       }
-      let verifiedPass = current
-      if (current.status === 'out' && isPast(current.expectedReturn)) {
-        verifiedPass = await databases.updateDocument(DB_ID, COLLECTIONS.gatePasses, current.$id, { status: 'overdue' })
-        try {
-          await createAuditRecord(COLLECTIONS.gatePassLogs, {
-            passId: verifiedPass.$id,
-            studentId: verifiedPass.studentId,
-            passCode: verifiedPass.passCode,
-            action: 'overdue',
-            actorId: uid,
-            actorName: profile?.name || user?.name || '',
-            actorRole: role,
-            note: 'Expected return time passed.',
-          })
-        } catch (logError) {
-          console.error('Gate pass overdue status updated, but its movement log failed.', logError)
-        }
-      }
-      setPass(verifiedPass)
+      setPass(current)
       await checkLocation()
     } catch (lookupError) {
       setError(formatAppwriteError(lookupError, 'Unable to verify this gate pass.'))
     } finally {
       setLookupLoading(false)
     }
-  }, [checkLocation, isAllowed, profile, role, stopCamera, uid, user])
+  }, [checkLocation, isAllowed, stopCamera])
 
   function startCamera() {
     if (!isAllowed || !navigator.mediaDevices?.getUserMedia) {
@@ -168,8 +140,8 @@ export default function GateScan() {
     }
   }, [cameraOpen, isAllowed, stopCamera, verifyCode])
 
-  async function performGateAction(action) {
-    if (!pass || !isAllowed || !['approved', 'out', 'overdue'].includes(pass.status)) return
+  async function recordExit() {
+    if (!pass || !isAllowed || pass.status !== 'approved') return
     const override = manualNote.trim()
     const validLocation = location?.configured
       && location.insideCampus
@@ -178,7 +150,7 @@ export default function GateScan() {
       setError('Location verification is required. If GPS is unavailable, outside, or inaccurate, enter a manual override reason of at least 8 characters.')
       return
     }
-    setActionLoading(action)
+    setActionLoading(true)
     setError('')
     try {
       const freshResult = await databases.listDocuments(DB_ID, COLLECTIONS.gatePasses, [
@@ -187,14 +159,9 @@ export default function GateScan() {
       ])
       const fresh = freshResult.documents[0]
       if (!fresh) throw new Error('Gate pass no longer exists.')
-      if (fresh.status === 'returned') throw new Error('This pass has already been returned.')
+      if (fresh.status !== 'approved') throw new Error('Only an approved pass can be used to exit. This pass may already be used.')
       const now = new Date().toISOString()
-      const nextStatus = action === 'exit' ? 'out' : 'returned'
-      if (action === 'exit' && fresh.status !== 'approved') throw new Error('Only an approved pass can be used to exit.')
-      if (action === 'return' && !['out', 'overdue'].includes(fresh.status)) throw new Error('Only an active pass can be marked returned.')
-      const data = action === 'exit'
-        ? { status: 'out', exitTime: now }
-        : { status: 'returned', returnTime: now }
+      const data = { status: 'out', exitTime: now }
       if (location?.configured) {
         Object.assign(data, {
           latitude: location.latitude,
@@ -213,13 +180,13 @@ export default function GateScan() {
       const updated = await databases.updateDocument(DB_ID, COLLECTIONS.gatePasses, fresh.$id, data)
       setPass(updated)
       setManualNote('')
-      setToast({ type: 'success', message: action === 'exit' ? 'Exit recorded.' : 'Return recorded.' })
+      setToast({ type: 'success', message: 'Exit recorded.' })
       try {
         const logData = {
           passId: updated.$id,
           studentId: updated.studentId,
           passCode: updated.passCode,
-          action: nextStatus,
+          action: 'out',
           actorId: uid,
           actorName: profile?.name || user?.name || '',
           actorRole: role,
@@ -234,26 +201,23 @@ export default function GateScan() {
         })
         await databases.createDocument(DB_ID, COLLECTIONS.gatePassLogs, ID.unique(), logData)
       } catch (logError) {
-        console.error(`Gate pass ${nextStatus} succeeded, but its movement log failed.`, logError)
-        setToast({ type: 'error', message: `The pass status changed, but the ${nextStatus} movement log could not be saved.` })
+        console.error('Gate pass exit succeeded, but its movement log failed.', logError)
+        setToast({ type: 'error', message: 'Exit recorded, but the movement log could not be saved.' })
       }
       await notifyOnce({
         userId: updated.studentId,
-        title: action === 'exit' ? 'Gate pass exit recorded' : 'Gate pass return recorded',
-        message: action === 'exit' ? 'Security recorded your campus exit.' : 'Security recorded your return to campus.',
+        title: 'Gate pass exit recorded',
+        message: 'Security recorded your campus exit.',
         link: `/gate-pass?recordId=${encodeURIComponent(updated.$id)}`,
         recordId: updated.$id,
-        actionKey: `${updated.$id}:${nextStatus}:${uid}`,
+        actionKey: `${updated.$id}:out:${uid}`,
       })
     } catch (actionError) {
-      setError(formatAppwriteError(actionError, 'Unable to update gate pass status.'))
+      setError(formatAppwriteError(actionError, 'Unable to record exit.'))
     } finally {
-      setActionLoading('')
+      setActionLoading(false)
     }
   }
-
-  const actionType = pass?.status === 'approved' ? 'exit' : ['out', 'overdue'].includes(pass?.status) ? 'return' : ''
-  const activeStatus = pass?.status === 'out' && new Date(pass.expectedReturn).getTime() < now ? 'overdue' : pass?.status
 
   return <div className="min-h-screen overflow-x-hidden bg-ivory pb-24 lg:pb-8">
     <AppHeader subtitle="Gate Pass Verification" />
@@ -281,25 +245,30 @@ export default function GateScan() {
       {pass && <section className="royal-scan-result mt-5 rounded-2xl border border-gold-400/30 bg-white p-4 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3"><ProfileAvatar className="h-12 w-12 text-sm" name={pass.studentName} photoId={pass.studentPhotoId} /><div className="min-w-0"><p className="text-[10px] font-semibold uppercase tracking-[.18em] text-gold-600">Fresh Appwrite verification</p><h2 className="mt-1 break-words font-serif text-xl font-bold text-burgundy-950">{pass.studentName}</h2>{(pass.rollNo || pass.department) && <p className="mt-1 text-sm text-burgundy-900/65">{[pass.rollNo, pass.department].filter(Boolean).join(' · ')}</p>}</div></div>
-          <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${activeStatus === 'overdue' ? 'border-red-300 bg-red-50 text-red-900' : activeStatus === 'approved' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-burgundy-900/20 bg-cream text-burgundy-900'}`}>{activeStatus?.replaceAll('_', ' ')}</span>
+          <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${pass.status === 'approved' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-burgundy-900/20 bg-cream text-burgundy-900'}`}>{pass.status === 'out' ? 'Outside campus' : pass.status?.replaceAll('_', ' ')}</span>
         </div>
         <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
           <p><b>Destination:</b> {pass.destination}</p><p><b>Reason:</b> {pass.reason}</p>
-          <p><b>Planned departure:</b> {formatReadableDate(pass.outTime)}</p><p><b>Expected return:</b> {formatReadableDate(pass.expectedReturn)}</p>
+          <p><b>Planned departure:</b> {formatReadableDate(pass.outTime)}</p>
+          {pass.exitTime && <p><b>Exit recorded:</b> {formatReadableDate(pass.exitTime)}</p>}
         </div>
-        <div className="mt-4 rounded-xl border border-gold-400/25 bg-cream/60 p-3">
-          <p className="flex items-center gap-2 text-sm font-semibold text-burgundy-950"><MapPin className="h-4 w-4 text-gold-600" />Location check required for gate verification</p>
+        {pass.status === 'approved' && <div className="mt-4 rounded-xl border border-gold-400/25 bg-cream/60 p-3">
+          <p className="flex items-center gap-2 text-sm font-semibold text-burgundy-950"><MapPin className="h-4 w-4 text-gold-600" />Campus geo-fence check</p>
           {locationLoading ? <p className="mt-2 text-xs">Checking location…</p>
-            : location ? <p className="mt-2 text-xs text-burgundy-900/70">{location.configured ? `${location.insideCampus ? 'Inside campus' : 'Outside campus'} · ${Math.round(location.distanceMeters)} m from campus boundary reference · GPS accuracy ±${Math.round(location.accuracyMeters)} m` : 'Location captured; geofence configuration is unavailable.'}</p>
+            : location ? <div className="mt-2 space-y-1 text-xs text-burgundy-900/70">
+                <p className={`text-sm font-bold ${location.insideCampus ? 'text-emerald-700' : 'text-red-700'}`}>{location.configured ? (location.insideCampus ? 'Inside campus geo-fence' : 'Outside campus geo-fence') : 'Geo-fence configuration unavailable'}</p>
+                {location.configured && <p>{Math.round(location.distanceMeters)} m from campus centre · Allowed radius 300 m · GPS accuracy ±{Math.round(location.accuracyMeters)} m</p>}
+                {location.latitude != null && <p>Current location: {Number(location.latitude).toFixed(6)}, {Number(location.longitude).toFixed(6)}</p>}
+              </div>
               : <p className="mt-2 text-xs text-burgundy-900/65">{locationError || 'Location has not been checked.'}</p>}
           {locationError && <p className="mt-2 flex items-center gap-1 text-xs text-amber-900"><ShieldAlert className="h-3.5 w-3.5" />{locationError}</p>}
           {!locationLoading && <button onClick={checkLocation} className="mt-2 text-xs font-semibold text-burgundy-800 underline" type="button">Check location again</button>}
-        </div>
-        {actionType && <>
+        </div>}
+        {pass.status === 'approved' && <>
           {(!location?.configured || !location.insideCampus || location.accuracyMeters > 100) && <label className="mt-4 block text-sm font-semibold text-burgundy-900">Manual override reason <span className="font-normal text-burgundy-900/55">(required when GPS cannot verify)</span><textarea value={manualNote} onChange={(event) => setManualNote(event.target.value)} maxLength={1000} rows={2} placeholder="Explain why this verification is being overridden (minimum 8 characters)." className="mt-1.5 w-full rounded-xl border border-burgundy-900/20 bg-white px-3 py-2.5 text-sm" /></label>}
-          <div className="mt-4 flex justify-end"><button disabled={Boolean(actionLoading) || locationLoading} onClick={() => performGateAction(actionType)} type="button" className="inline-flex items-center gap-2 rounded-xl bg-burgundy-900 px-4 py-2.5 text-sm font-semibold text-ivory disabled:opacity-50">{actionLoading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}{actionLoading ? 'Updating…' : actionType === 'exit' ? 'Record exit' : 'Mark returned'}</button></div>
+          <div className="mt-4 flex justify-end"><button disabled={actionLoading || locationLoading} onClick={recordExit} type="button" className="inline-flex items-center gap-2 rounded-xl bg-burgundy-900 px-4 py-2.5 text-sm font-semibold text-ivory disabled:opacity-50">{actionLoading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}{actionLoading ? 'Updating…' : 'Record exit'}</button></div>
         </>}
-        {pass.status === 'returned' && <p className="mt-4 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">This pass has already been returned.</p>}
+        {pass.status === 'out' && <p className="mt-4 rounded-xl bg-cream px-3 py-2 text-sm text-burgundy-900">Exit already recorded. No return entry is required for this pass.</p>}
       </section>}
     </main>
     <Toast toast={toast} onDismiss={() => setToast(null)} />

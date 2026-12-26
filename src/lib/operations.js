@@ -91,9 +91,9 @@ export function haversineDistanceMeters(pointA, pointB) {
   return earthRadiusMeters * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
-const CAMPUS_CENTER_LAT = Number(import.meta.env.VITE_CAMPUS_CENTER_LAT)
-const CAMPUS_CENTER_LNG = Number(import.meta.env.VITE_CAMPUS_CENTER_LNG)
-const CAMPUS_RADIUS_METERS = Number(import.meta.env.VITE_CAMPUS_RADIUS_METERS)
+const CAMPUS_CENTER_LAT = Number(import.meta.env.VITE_CAMPUS_CENTER_LAT) || 12.9559001
+const CAMPUS_CENTER_LNG = Number(import.meta.env.VITE_CAMPUS_CENTER_LNG) || 80.1448001
+const CAMPUS_RADIUS_METERS = Number(import.meta.env.VITE_CAMPUS_RADIUS_METERS) || 300
 
 export function hasCampusGeofenceConfig() {
   return Number.isFinite(CAMPUS_CENTER_LAT)
