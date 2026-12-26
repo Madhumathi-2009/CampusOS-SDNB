@@ -10,6 +10,17 @@ import {
   selfFinanceUGProgrammes,
 } from '../data/programmes'
 
+const ROLE_OPTIONS = [
+  { value: 'student', label: 'Student' },
+  { value: 'faculty', label: 'Faculty / Staff' },
+  { value: 'hod', label: 'HOD' },
+  { value: 'campus_admin', label: 'Campus Administrator' },
+  { value: 'security', label: 'Security Personnel' },
+  { value: 'maintenance', label: 'Maintenance Staff' },
+  { value: 'event_coordinator', label: 'Event Coordinator' },
+]
+const DEPARTMENT_ROLES = ['faculty', 'hod', 'event_coordinator']
+
 const initialForm = {
   name: '',
   email: '',
@@ -20,6 +31,8 @@ const initialForm = {
   programme: '',
   department: '',
   rollNo: '',
+  staffId: '',
+  shift: '',
 }
 
 function splitProgramme(fullName) {
@@ -66,8 +79,33 @@ function SelectField({ error, groups = [], id, label, onChange, options = [], re
             {group.options.map((option) => <option key={option} value={option}>{option}</option>)}
           </optgroup>
         ))}
-        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        {options.map((option) => {
+          const value = typeof option === 'string' ? option : option.value
+          const label = typeof option === 'string' ? option : option.label
+          return <option key={value} value={value}>{label}</option>
+        })}
       </select>
+      <FieldError id={id}>{error}</FieldError>
+    </div>
+  )
+}
+
+function TextField({ error, id, label, onChange, value }) {
+  return (
+    <div>
+      <label className="mb-2 block text-sm font-semibold text-burgundy-900" htmlFor={id}>{label}</label>
+      <div className="relative">
+        <Hash aria-hidden="true" className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-burgundy-900/45" />
+        <input
+          aria-describedby={error ? `${id}-error` : undefined}
+          aria-invalid={Boolean(error)}
+          autoComplete="off"
+          className={`royal-input w-full rounded-xl border bg-ivory/60 py-3 pl-11 pr-4 text-sm text-burgundy-950 outline-none transition focus:border-gold-400 focus:ring-4 focus:ring-gold-400/20 ${error ? 'border-red-400' : 'border-burgundy-900/20'}`}
+          id={id}
+          onChange={onChange}
+          value={value}
+        />
+      </div>
       <FieldError id={id}>{error}</FieldError>
     </div>
   )
@@ -80,6 +118,7 @@ export default function Register() {
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [pendingApproval, setPendingApproval] = useState(false)
   const [stepOneErrors, setStepOneErrors] = useState({})
   const [stepTwoErrors, setStepTwoErrors] = useState({})
 
@@ -96,6 +135,10 @@ export default function Register() {
   }, [form.stream])
 
   const departmentOptions = useMemo(() => {
+    if (form.role !== 'student') {
+      const all = [...aidedUGProgrammes, ...selfFinanceUGProgrammes, ...selfFinancePGProgrammes]
+      return [...new Set(all.map((item) => splitProgramme(item).department).filter(Boolean))].sort()
+    }
     if (!form.stream || !form.programme) return []
     const list = form.stream === 'Aided'
       ? aidedUGProgrammes
@@ -104,7 +147,7 @@ export default function Register() {
       .map(splitProgramme)
       .filter((item) => item.programme === form.programme)
       .map((item) => item.department)
-  }, [form.stream, form.programme])
+  }, [form.role, form.stream, form.programme])
 
   if (loading) {
     return <div className="flex min-h-screen items-center justify-center bg-ivory"><LoaderCircle className="h-8 w-8 animate-spin text-burgundy-800" aria-label="Checking session" /></div>
@@ -116,6 +159,12 @@ export default function Register() {
     setError('')
     setStepOneErrors((current) => ({ ...current, [field]: '' }))
     setStepTwoErrors((current) => ({ ...current, [field]: '' }))
+  }
+
+  function changeRole(role) {
+    setForm((current) => ({ ...current, role, stream: '', programme: '', department: '', rollNo: '', staffId: '', shift: '' }))
+    setStepTwoErrors({})
+    setError('')
   }
 
   function validateAccountDetails() {
@@ -132,10 +181,15 @@ export default function Register() {
 
   function validateCollegeDetails() {
     const errors = {}
-    if (!form.stream) errors.stream = 'Select a stream.'
-    if (!form.programme) errors.programme = 'Select a programme.'
-    if (!form.department) errors.department = 'Select a department.'
-    if (form.role === 'student' && !form.rollNo.trim()) errors.rollNo = 'Enter your roll number.'
+    if (form.role === 'student') {
+      if (!form.stream) errors.stream = 'Select a stream.'
+      if (!form.programme) errors.programme = 'Select a programme.'
+      if (!form.department) errors.department = 'Select a department.'
+      if (!form.rollNo.trim()) errors.rollNo = 'Enter your roll number.'
+    } else {
+      if (DEPARTMENT_ROLES.includes(form.role) && !form.department) errors.department = 'Select a department.'
+      if (!form.staffId.trim()) errors.staffId = 'Enter your employee ID.'
+    }
     setStepTwoErrors(errors)
     return Object.keys(errors).length === 0
   }
@@ -151,16 +205,19 @@ export default function Register() {
 
     setSubmitting(true)
     try {
-      await register({
+      const profile = await register({
         name: form.name.trim(),
         email: form.email.trim(),
         password: form.password,
-        role: 'student',
+        role: form.role,
         stream: form.stream,
         programme: form.programme,
-        department: form.department,
+        department: DEPARTMENT_ROLES.includes(form.role) || form.role === 'student' ? form.department : '',
         rollNo: form.rollNo.trim(),
+        staffId: form.staffId.trim(),
+        shift: form.shift,
       })
+      if (profile?.isActive === false) setPendingApproval(true)
     } catch (submitError) {
       setError(formatAppwriteError(submitError, 'Unable to create your account. Please try again.'))
     } finally {
@@ -174,16 +231,29 @@ export default function Register() {
   }
 
   function changeProgramme(programme) {
-    setForm((current) => ({
-      ...current,
-      programme,
-      department: '',
-    }))
+    setForm((current) => ({ ...current, programme, department: '' }))
     setStepTwoErrors((current) => ({ ...current, programme: '', department: '' }))
   }
 
   const isStudent = form.role === 'student'
-  const programmeLabel = isStudent ? 'Programme' : 'Department / Programme'
+  const needsDepartment = DEPARTMENT_ROLES.includes(form.role)
+
+  if (pendingApproval) {
+    return (
+      <AuthLayout>
+        <div className="mb-6">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-gold-500">Welcome to CampusOS</p>
+          <h2 className="mt-2 font-serif text-3xl text-burgundy-900 sm:text-4xl">Approval pending</h2>
+          <p className="mt-3 text-sm leading-6 text-burgundy-900/70">
+            Your account was created. A Super Admin must approve your role before you can login.
+          </p>
+        </div>
+        <Link className="block w-full rounded-xl border border-burgundy-800/30 py-3 text-center font-semibold text-burgundy-800 transition hover:bg-cream" to="/login">
+          Go to Login
+        </Link>
+      </AuthLayout>
+    )
+  }
 
   return (
     <AuthLayout>
@@ -196,7 +266,7 @@ export default function Register() {
       <div className="mb-5" aria-label={`Step ${step} of 2`}>
         <div className="mb-2 flex items-center justify-between text-xs font-semibold text-burgundy-900/70">
           <span>Step {step} of 2</span>
-          <span>{step === 1 ? 'Account Details' : 'College Details'}</span>
+          <span>{step === 1 ? 'Account Details' : isStudent ? 'College Details' : 'Staff Details'}</span>
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-burgundy-900/10" role="progressbar" aria-valuemin={1} aria-valuemax={2} aria-valuenow={step}>
           <div className={`h-full rounded-full bg-gradient-to-r from-gold-500 to-gold-300 transition-[width] duration-300 ${step === 1 ? 'w-1/2' : 'w-full'}`} />
@@ -290,63 +360,88 @@ export default function Register() {
               error={stepOneErrors.role}
               id="role"
               label="Role"
-              onChange={(event) => updateField('role', event.target.value.toLowerCase())}
-              options={['Student']}
+              onChange={(event) => changeRole(event.target.value)}
+              options={ROLE_OPTIONS}
               required
-              value={form.role === 'student' ? 'Student' : ''}
+              value={form.role}
             />
             <div className="rounded-xl border border-gold-400/35 bg-cream/70 px-4 py-3 text-xs text-burgundy-900">
-              Students register directly. Staff use an email provisioned by a Super Admin.
+              {isStudent
+                ? 'Students can login directly after registration.'
+                : 'This role needs Super Admin approval before first login.'}
             </div>
           </>
         ) : (
           <>
-            <h3 className="font-serif text-xl font-semibold text-burgundy-950">College Details</h3>
+            <h3 className="font-serif text-xl font-semibold text-burgundy-950">{isStudent ? 'College Details' : 'Staff Details'}</h3>
             <div className="grid gap-4 sm:grid-cols-2">
-              <SelectField
-                error={stepTwoErrors.stream}
-                id="stream"
-                label="Stream"
-                onChange={(event) => changeStream(event.target.value)}
-                options={['Aided', 'Self Finance']}
-                required
-                value={form.stream}
-              />
-              <SelectField
-                error={stepTwoErrors.programme}
-                groups={programmeGroups}
-                id="programme"
-                label={programmeLabel}
-                onChange={(event) => changeProgramme(event.target.value)}
-                required
-                value={form.programme}
-              />
-              <SelectField
-                error={stepTwoErrors.department}
-                id="department"
-                label="Department"
-                onChange={(event) => updateField('department', event.target.value)}
-                options={departmentOptions}
-                required
-                value={form.department}
-              />
-              {isStudent && (
-                <div>
-                  <label className="mb-2 block text-sm font-semibold text-burgundy-900" htmlFor="rollNo">Roll No</label>
-                  <div className="relative">
-                    <Hash aria-hidden="true" className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-burgundy-900/45" />
-                    <input
-                      aria-describedby={stepTwoErrors.rollNo ? 'rollNo-error' : undefined}
-                      aria-invalid={Boolean(stepTwoErrors.rollNo)}
-                      autoComplete="off"
-                      className={`royal-input w-full rounded-xl border bg-ivory/60 py-3 pl-11 pr-4 text-sm text-burgundy-950 outline-none transition focus:border-gold-400 focus:ring-4 focus:ring-gold-400/20 ${stepTwoErrors.rollNo ? 'border-red-400' : 'border-burgundy-900/20'}`}
-                      id="rollNo"
-                      onChange={(event) => updateField('rollNo', event.target.value)}
-                      value={form.rollNo}
+              {isStudent ? (
+                <>
+                  <SelectField
+                    error={stepTwoErrors.stream}
+                    id="stream"
+                    label="Stream"
+                    onChange={(event) => changeStream(event.target.value)}
+                    options={['Aided', 'Self Finance']}
+                    required
+                    value={form.stream}
+                  />
+                  <SelectField
+                    error={stepTwoErrors.programme}
+                    groups={programmeGroups}
+                    id="programme"
+                    label="Programme"
+                    onChange={(event) => changeProgramme(event.target.value)}
+                    required
+                    value={form.programme}
+                  />
+                  <SelectField
+                    error={stepTwoErrors.department}
+                    id="department"
+                    label="Department"
+                    onChange={(event) => updateField('department', event.target.value)}
+                    options={departmentOptions}
+                    required
+                    value={form.department}
+                  />
+                  <TextField
+                    error={stepTwoErrors.rollNo}
+                    id="rollNo"
+                    label="Roll No"
+                    onChange={(event) => updateField('rollNo', event.target.value)}
+                    value={form.rollNo}
+                  />
+                </>
+              ) : (
+                <>
+                  {needsDepartment && (
+                    <SelectField
+                      error={stepTwoErrors.department}
+                      id="department"
+                      label="Department"
+                      onChange={(event) => updateField('department', event.target.value)}
+                      options={departmentOptions}
+                      required
+                      value={form.department}
                     />
-                  </div>
-                  <FieldError id="rollNo">{stepTwoErrors.rollNo}</FieldError>
-                </div>
+                  )}
+                  <TextField
+                    error={stepTwoErrors.staffId}
+                    id="staffId"
+                    label="Employee ID"
+                    onChange={(event) => updateField('staffId', event.target.value)}
+                    value={form.staffId}
+                  />
+                  {['security', 'maintenance'].includes(form.role) && (
+                    <SelectField
+                      id="shift"
+                      label="Shift"
+                      onChange={(event) => updateField('shift', event.target.value)}
+                      options={['Morning', 'Evening', 'Night']}
+                      value={form.shift}
+                    />
+                  )}
+                </>
               )}
             </div>
           </>

@@ -15,13 +15,13 @@ const LATE_ENTRY_ROLES = new Set(['super_admin', 'campus_admin', 'hod', 'faculty
 const EVENT_MANAGER_ROLES = new Set(['super_admin', 'campus_admin', 'hod', 'faculty', 'event_coordinator'])
 const MODULE_ROLES = {
   latecomer: ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'security'],
-  classrooms: ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'security', 'event_coordinator'],
-  'hall-booking': ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'security', 'event_coordinator'],
+  classrooms: ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'event_coordinator'],
+  'hall-booking': ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'event_coordinator'],
   'gate-pass': ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'security'],
   'gate-scan': ['super_admin', 'campus_admin', 'security'],
   complaints: ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'maintenance'],
-  events: ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'security', 'event_coordinator'],
-  notices: ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'security', 'event_coordinator'],
+  events: ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'event_coordinator'],
+  notices: ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'event_coordinator'],
   'lost-found': ['super_admin', 'campus_admin', 'student'],
   notifications: ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'security', 'maintenance', 'event_coordinator'],
   users: ['super_admin'],
@@ -65,7 +65,7 @@ export function canMarkClassroomFree(profile, classroom, user) {
 }
 export function canManageBookableClassrooms(profile) { return isAdmin(profile) }
 export function canManageClassroomOccupancy(profile) {
-  return isAdmin(profile) || ['faculty', 'security'].includes(getRole(profile))
+  return isAdmin(profile) || getRole(profile) === 'faculty'
 }
 
 // Complaints: admins see all; HOD sees their department; maintenance sees assigned; faculty/students see their own.
@@ -148,14 +148,6 @@ export function canViewEvent(profile, item, user, now = Date.now()) {
   if (isAdmin(profile)) return true
   if (role === 'hod') return Boolean((profile?.department && item.department === profile.department) || isOwner(item, user, profile))
   if (['faculty', 'event_coordinator'].includes(role)) return isOwner(item, user, profile)
-  if (role === 'security') {
-    const date = new Date(item.date)
-    const today = new Date(now)
-    return Number.isFinite(date.getTime())
-      && date.getFullYear() === today.getFullYear()
-      && date.getMonth() === today.getMonth()
-      && date.getDate() === today.getDate()
-  }
   return false
 }
 export function canEditEvent(profile, item, user) {

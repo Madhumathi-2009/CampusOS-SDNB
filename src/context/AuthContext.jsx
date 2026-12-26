@@ -3,6 +3,7 @@ import { account, COLLECTIONS, databases, DB_ID, ID, Query } from '../lib/appwri
 import { formatAppwriteError } from '../lib/appwriteErrors'
 
 const AuthContext = createContext(null)
+const REGISTER_ROLES = ['student', 'faculty', 'hod', 'campus_admin', 'security', 'maintenance', 'event_coordinator']
 
 const normalizeEmail = (email) => String(email || '').trim().toLowerCase()
 
@@ -59,12 +60,12 @@ async function resolveOrCreateProfile(authUser) {
     designation: '',
     staffId: '',
     shift: '',
+    isActive: true,
   }
   try {
     const profile = await databases.createDocument(DB_ID, COLLECTIONS.profiles, ID.unique(), profileData)
     return { profile, created: true }
   } catch (createError) {
-    // A concurrent login/registration may have created the profile. Re-read before reporting failure.
     try {
       const racedProfile = await findProfile(authUser.$id, authUser.email)
       if (racedProfile) return { profile: racedProfile, created: false }
@@ -91,7 +92,9 @@ export function AuthProvider({ children }) {
       const result = await resolveOrCreateProfile(currentUser)
       setProfile(result.profile)
       setProfileError('')
-      setProfileNotice(result.created ? 'A basic Student profile was created for this account. A Super Admin can update its role and department.' : '')
+      setProfileNotice(result.profile?.isActive === false
+        ? 'Your account is waiting for Super Admin approval.'
+        : result.created ? 'A basic Student profile was created for this account. A Super Admin can update its role and department.' : '')
       return result.profile
     } catch (error) {
       console.error('Unable to load or recover the CampusOS profile.', error)
@@ -113,7 +116,9 @@ export function AuthProvider({ children }) {
           if (active) {
             setProfile(result.profile)
             setProfileError('')
-            setProfileNotice(result.created ? 'A basic Student profile was created for this account. A Super Admin can update its role and department.' : '')
+            setProfileNotice(result.profile?.isActive === false
+              ? 'Your account is waiting for Super Admin approval.'
+              : result.created ? 'A basic Student profile was created for this account. A Super Admin can update its role and department.' : '')
           }
         } catch (error) {
           console.error('Unable to recover the CampusOS profile.', error)
@@ -141,7 +146,9 @@ export function AuthProvider({ children }) {
   }, [loadUserProfile])
 
   const register = useCallback(async (data) => {
-    if (data.role && data.role !== 'student') throw new Error('Public registration is restricted to Student accounts.')
+    const role = REGISTER_ROLES.includes(data.role) ? data.role : ''
+    if (!role) throw new Error('Select a valid role. Super Admin accounts cannot be self-registered.')
+    const isStudent = role === 'student'
     const createdUser = await account.create(ID.unique(), data.email, data.password, data.name)
     await account.createEmailPasswordSession(data.email, data.password)
     const currentUser = await account.get().catch(() => createdUser)
@@ -158,19 +165,29 @@ export function AuthProvider({ children }) {
       setProfile(activated); setProfileError(''); setProfileNotice('')
       return activated
     }
-    const studentData = {
-      userId: createdUser.$id, name: data.name, email: data.email, role: 'student',
+    const profileData = {
+      userId: createdUser.$id, name: data.name, email: data.email, role,
       emailNormalized: normalizeEmail(data.email),
-      stream: data.stream || '', shift: data.shift || '', programme: data.programme || '',
-      year: data.year || '', section: data.section || '', rollNo: data.rollNo || '',
-      department: data.department || '', designation: '', staffId: '',
+      stream: isStudent ? data.stream || '' : '',
+      shift: data.shift || '',
+      programme: isStudent ? data.programme || '' : '',
+      year: data.year || '', section: data.section || '',
+      rollNo: isStudent ? data.rollNo || '' : '',
+      department: data.department || '',
+      designation: data.designation || '',
+      staffId: isStudent ? '' : data.staffId || '',
+      isActive: isStudent,
     }
     try {
-      const createdProfile = await databases.createDocument(DB_ID, COLLECTIONS.profiles, ID.unique(), studentData)
+      const createdProfile = await databases.createDocument(DB_ID, COLLECTIONS.profiles, ID.unique(), profileData)
+      if (!isStudent) {
+        await account.deleteSession('current').catch(() => {})
+        setUser(null); setProfile(null); setProfileError(''); setProfileNotice('')
+        return createdProfile
+      }
       setProfile(createdProfile); setProfileError(''); setProfileNotice('')
       return createdProfile
     } catch (error) {
-      // Keep the Auth account usable; profile recovery runs again on next login.
       console.error('Account created but profile document could not be created.', error)
       setProfile(null)
       setProfileError(formatAppwriteError(error, 'Your account was created, but its profile could not be saved. Please sign in again after profile permissions are corrected.'))
