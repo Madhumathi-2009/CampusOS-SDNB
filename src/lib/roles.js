@@ -19,7 +19,7 @@ const MODULE_ROLES = {
   'hall-booking': ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'event_coordinator'],
   'gate-pass': ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'security'],
   'gate-scan': ['super_admin', 'campus_admin', 'security'],
-  'live-map': ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'security'],
+  'live-map': ['super_admin', 'campus_admin', 'hod', 'faculty', 'security'],
   complaints: ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'maintenance'],
   events: ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'event_coordinator'],
   notices: ['super_admin', 'campus_admin', 'hod', 'faculty', 'student', 'event_coordinator'],

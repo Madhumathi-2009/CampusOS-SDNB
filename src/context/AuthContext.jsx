@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { account, COLLECTIONS, databases, DB_ID, ID, Query } from '../lib/appwrite'
 import { formatAppwriteError } from '../lib/appwriteErrors'
+import AutoLocationShare from '../components/AutoLocationShare'
 
 const AuthContext = createContext(null)
 const REGISTER_ROLES = ['student', 'faculty', 'hod', 'campus_admin', 'security', 'maintenance', 'event_coordinator']
@@ -203,7 +204,7 @@ export function AuthProvider({ children }) {
   const value = useMemo(() => ({
     user, profile, profileError, profileNotice, loading, login, register, logout, refreshProfile,
   }), [user, profile, profileError, profileNotice, loading, login, register, logout, refreshProfile])
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={value}><AutoLocationShare user={user} profile={profile} />{children}</AuthContext.Provider>
 }
 
 export function useAuth() {
